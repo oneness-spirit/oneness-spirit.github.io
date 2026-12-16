@@ -202,7 +202,8 @@ def summarize(text: str, limit: int = 150) -> str:
 
 def render_markdown(body: str) -> str:
     md = markdown.Markdown(
-        extensions=["extra", "codehilite", "toc", "sane_lists"],
+        # nl2br: 편집기에서 Shift/Ctrl+Enter 로 넣은 줄바꿈을 그대로 보여 줌
+        extensions=["extra", "codehilite", "toc", "sane_lists", "nl2br"],
         extension_configs={
             "codehilite": {"css_class": "highlight", "guess_lang": False},
             "toc": {"slugify": slugify_unicode, "permalink": "#", "permalink_class": "anchor",
@@ -210,6 +211,9 @@ def render_markdown(body: str) -> str:
         },
         output_format="html",
     )
+    # 줄 끝 역슬래시(\) 줄바꿈 표기도 일반 줄바꿈으로 (코드 블록 밖에서만)
+    parts = re.split(r"(^```.*?^```[ \t]*$)", body, flags=re.S | re.M)
+    body = "".join(part if i % 2 else re.sub(r"\\\n", "\n", part) for i, part in enumerate(parts))
     return md.convert(body)
 
 
@@ -285,7 +289,7 @@ def author_ld(site: Site) -> dict:
 
 def layout(site: Site, *, title: str, description: str, path: str, body: str,
            og_type: str = "website", extra_head: str = "", noindex: bool = False,
-           current_cat: str = "") -> str:
+           current_cat: str = "", is_home: bool = False) -> str:
     full_title = site.title if title == site.title else f"{title} | {site.title}"
     canonical = site.url(path)
     verify = "".join(
@@ -303,6 +307,7 @@ def layout(site: Site, *, title: str, description: str, path: str, body: str,
     robots = '\n  <meta name="robots" content="noindex">' if noindex else (
         '\n  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">')
     year = dt.datetime.now(site.tz).year
+    title_tag = "h1" if is_home else "p"   # 블로그 이름은 첫 화면에서만 h1
     if site.favicon:
         favicon = f'<link rel="icon" href="{esc(site.href(site.favicon))}">'
     else:
@@ -321,7 +326,21 @@ def layout(site: Site, *, title: str, description: str, path: str, body: str,
   {favicon}
   <link rel="stylesheet" href="{esc(site.href('assets/style.css'))}">
   <link rel="stylesheet" href="{esc(site.href('assets/code.css'))}">
-  <style>:root {{ --accent: {site.accent}; --accent-hover: {lighten(site.accent)}; }}</style>
+  <style>:root {{ --accent: {site.accent}; --accent-hover: {lighten(site.accent)}; }}
+    .align-center {{ text-align: center; }} .align-right {{ text-align: right; }}
+    /* 제목은 본문보다 살짝 덜 밝게 (다크 모드 눈부심 완화) */
+    :root {{ --heading: #CDD1D7; }}
+    .brand, .intro h1, .post-header h1, .post-item h2 a, .content h2, .content h3, .content h4,
+    .pager a, .cat-bar a[aria-current="page"] {{ color: var(--heading); }}
+    /* 상단: 메뉴 → 블로그 제목·소개 → 카테고리 탭 */
+    .site-header > .top-row {{ min-height: 3.5rem; justify-content: flex-end; }}
+    .site-header > .site-id {{ display: block; min-height: 0; padding-top: .25rem; padding-bottom: 1rem; }}
+    .site-title {{ margin: 0 0 .25rem; font-size: 1.25rem; line-height: 1.4; font-weight: 700; letter-spacing: -0.01em; }}
+    .site-title a {{ color: var(--heading); text-decoration: none; }}
+    .site-title a:hover {{ color: var(--accent); }}
+    .site-desc {{ margin: 0; color: var(--muted); font-size: .875rem; line-height: 1.7; }}
+    .post-list {{ margin-top: .5rem; }}
+    .post-item h2 {{ font-size: 1.125rem; line-height: 1.5; }}</style>
   <meta property="og:site_name" content="{esc(site.title)}">
   <meta property="og:title" content="{esc(title)}">
   <meta property="og:description" content="{esc(description)}">
@@ -334,9 +353,12 @@ def layout(site: Site, *, title: str, description: str, path: str, body: str,
 <body>
   <a class="skip" href="#main">본문으로 건너뛰기</a>
   <header class="site-header">
-    <div class="wrap">
-      <a class="brand" href="{esc(site.href())}"><span class="prompt">~/</span>{esc(site.title.replace(" ", "-"))}</a>
+    <div class="wrap top-row">
       <nav class="main-nav" aria-label="주 메뉴">{nav}</nav>
+    </div>
+    <div class="wrap site-id">
+      <{title_tag} class="site-title"><a href="{esc(site.href())}">{esc(site.title)}</a></{title_tag}>
+      <p class="site-desc">{esc(site.description)}</p>
     </div>
     {category_bar(site, current_cat)}
   </header>
@@ -369,7 +391,7 @@ def post_list(site: Site, posts: list[Doc]) -> str:
     items = []
     for p in posts:
         items.append(f"""    <li class="post-item">
-      <div class="meta"><time datetime="{p.date.isoformat()}">{p.date.date().isoformat()}</time>{cat_link(site, p.category)}</div>
+      <div class="meta"><time datetime="{p.date.isoformat()}">{p.date.date().isoformat()}</time></div>
       <h2><a href="{esc(site.href(p.path))}">{esc(p.title)}</a></h2>
       <p>{esc(p.description)}</p>
       <div class="tags">{tag_links(site, p.tags)}</div>
@@ -426,7 +448,7 @@ def render_post(site: Site, p: Doc, prev: Doc | None, nxt: Doc | None) -> str:
         pager = f'\n    <nav class="pager" aria-label="글 이동">{left}{right}</nav>'
     body = f"""    <article class="post">
       <header class="post-header">
-        <div class="meta">{cat_link(site, p.category)}<time datetime="{p.date.isoformat()}">{p.date.date().isoformat()}</time>{updated}<span>{p.reading_min}분 분량</span></div>
+        <div class="meta"><time datetime="{p.date.isoformat()}">{p.date.date().isoformat()}</time>{updated}</div>
         <h1>{esc(p.title)}</h1>
         <div class="tags">{tag_links(site, p.tags)}</div>
       </header>
@@ -463,14 +485,9 @@ def render_index(site: Site, posts: list[Doc], cats: dict) -> str:
         "blogPost": [{"@type": "BlogPosting", "headline": p.title, "url": site.url(p.path),
                       "datePublished": p.date.isoformat()} for p in posts[:20]],
     }
-    body = f"""    <section class="intro">
-      <h1>{esc(site.title)}</h1>
-      <p>{esc(site.description)}</p>
-    </section>
-    {ls_line("posts/", len(posts))}
-    {post_list(site, posts)}"""
+    body = f"""    {post_list(site, posts)}"""
     return layout(site, title=site.title, description=site.description, path="", body=body,
-                  extra_head="  " + json_ld(ld), current_cat="*")
+                  extra_head="  " + json_ld(ld), current_cat="*", is_home=True)
 
 
 def category_bar(site: Site, current: str) -> str:
@@ -506,7 +523,6 @@ def render_category(site: Site, slug: str, posts: list[Doc], cats: dict, total: 
       <h1>{esc(name)}</h1>
       <p>{esc(desc)}</p>
     </section>
-    {ls_line(f"categories/{slug}/", len(posts))}
     {post_list(site, posts)}"""
     return layout(site, title=name, description=desc, path=f"categories/{slug}/", body=body,
                   extra_head="  " + json_ld(ld), current_cat=slug)
@@ -534,7 +550,6 @@ def render_tag(site: Site, tag: str, posts: list[Doc]) -> str:
       <h1>#{esc(tag)}</h1>
       <p>'{esc(tag)}' 태그가 붙은 글</p>
     </section>
-    {ls_line(f"tags/{tag}/", len(posts))}
     {post_list(site, posts)}"""
     return layout(site, title=f"#{tag}", description=f"'{tag}' 태그가 붙은 글 {len(posts)}개",
                   path=f"tags/{tag}/", body=body)
@@ -660,25 +675,160 @@ def raw_markdown(site: Site, d: Doc) -> str:
 
 # ---------------------------------------------------------------- 관리자 화면 (위지윅 편집기)
 
-ADMIN_HTML = """<!DOCTYPE html>
+ADMIN_HTML = r"""<!DOCTYPE html>
 <html lang="ko">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>블로그 관리</title>
+  <style>
+    /* ── HTML 영역 넣기: 도구 모음의 '삽입' 버튼을 아이콘만 보이게 ── */
+    .x-insert-html .label, .x-insert-html .small-arrow { display: none !important; }
+    .x-insert-html::before {
+      content: "format_align_center"; font-family: "Material Symbols Outlined"; font-size: 20px;
+      line-height: 1; font-feature-settings: "liga";
+    }
+    [data-component-name="x-align"] .x-insert-html,
+    [data-component-name="x-align"] button.menu-button[data-label="삽입"],
+    [data-component-name="x-align"] button.menu-button[data-label="Insert"] { display: none !important; }
+
+    /* ── HTML 영역 상자 ── */
+    [data-component-name="x-align"] { border: 2px solid #8A6A1F !important; border-radius: 8px !important; }
+    [data-component-name="x-align"].x-active { border-color: #F5B83D !important; box-shadow: 0 0 0 3px rgba(245, 184, 61, .25); }
+    [data-component-name="x-align"] > .header .type { color: #F5B83D; font-weight: 600; }
+    [data-component-name="x-align"]:has(button[data-value="none"][aria-checked="true"]) {
+      border-style: dashed !important; border-color: #6B6F78 !important; box-shadow: none;
+    }
+    [data-component-name="x-align"]:has(button[data-value="none"][aria-checked="true"])::after {
+      content: "저장하면 HTML이 제거되고, 이 내용은 일반 문단으로 바뀌어요.";
+      display: block; padding: 8px 14px 12px; color: #9DA0A6; font-size: 13px;
+    }
+
+    /* ── 정렬 방향: 가운데·오른쪽은 아이콘, 'HTML 제거'는 글자 버튼 ── */
+    [data-component-name="x-align"] section[data-field-type="select"] > header { display: none; }
+    [data-component-name="x-align"] .sui.radio { position: relative; display: inline-flex; }
+    [data-component-name="x-align"] .sui.radio button[role="radio"] {
+      position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1;
+    }
+    [data-component-name="x-align"] .sui.radio label {
+      display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 36px;
+      padding: 0 12px; border: 1px solid #5A4920; border-radius: 6px; font-size: 13px;
+    }
+    [data-component-name="x-align"] .sui.radio button[data-value="center"] + label,
+    [data-component-name="x-align"] .sui.radio button[data-value="right"] + label { font-size: 0; }
+    [data-component-name="x-align"] .sui.radio button[data-value="center"] + label::before,
+    [data-component-name="x-align"] .sui.radio button[data-value="right"] + label::before {
+      font-family: "Material Symbols Outlined"; font-size: 20px; line-height: 1; font-feature-settings: "liga";
+    }
+    [data-component-name="x-align"] .sui.radio button[data-value="center"] + label::before { content: "format_align_center"; }
+    [data-component-name="x-align"] .sui.radio button[data-value="right"] + label::before { content: "format_align_right"; }
+    [data-component-name="x-align"] .sui.radio button[aria-checked="true"] + label {
+      background: #F5B83D; border-color: #F5B83D; color: #1A1B1E; font-weight: 600;
+    }
+    [data-component-name="x-align"] .sui.radio button[data-value="none"][aria-checked="true"] + label {
+      background: #6B6F78; border-color: #6B6F78; color: #FFFFFF;
+    }
+    [data-component-name="x-align"] .sui.radio button:focus-visible + label { outline: 2px solid #F5B83D; outline-offset: 2px; }
+
+    /* ── 커서 위치 표시 ── */
+    .x-cursor-status {
+      margin-left: auto; align-self: center; display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 10px; border-radius: 999px; font-size: 12px; white-space: nowrap;
+      background: #2A2C31; color: #C9CBD0;
+    }
+    .x-cursor-status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #8E9198; }
+    .x-cursor-status.x-html { background: #3D2F12; color: #F5B83D; }
+    .x-cursor-status.x-html::before { background: #F5B83D; }
+  </style>
 </head>
 <body>
-  <!-- Sveltia CMS: GitHub 저장소의 마크다운 파일을 위지윅으로 편집합니다 -->
-  <script src="https://unpkg.com/@sveltia/cms/dist/sveltia-cms.js"></script>
+  <!-- Sveltia CMS: GitHub 저장소의 마크다운 파일을 위지윅으로 편집합니다. 시험한 버전으로 고정 -->
+  <script src="https://unpkg.com/@sveltia/cms@5.9.0/dist/sveltia-cms.js"></script>
+  <script>
+    // 본문 편집기의 'HTML 영역': 가운데/오른쪽 정렬, 'HTML 제거'를 고르면 저장할 때 일반 글로 돌아감
+    CMS.registerEditorComponent({
+      id: "align",
+      label: "HTML 영역",
+      icon: "format_align_center",
+      fields: [
+        { name: "align", label: "정렬 방향", widget: "select", default: "center",
+          options: [{ label: "가운데 정렬", value: "center" }, { label: "오른쪽 정렬", value: "right" },
+                    { label: "HTML 제거", value: "none" }] },
+        { name: "text", label: "내용", widget: "markdown" },
+      ],
+      pattern: /^<div class="align-(center|right|left)" markdown="1">\n\n([\s\S]*?)\n\n<\/div>$/m,
+      fromBlock: (m) => ({ align: m[1] === "left" ? "none" : m[1], text: m[2] }),
+      toBlock: ({ align, text }) => align === "none" ? (text || "")
+        : `<div class="align-${align || "center"}" markdown="1">\n\n${text || ""}\n\n</div>`,
+      toPreview: ({ align, text }) =>
+        `<div style="text-align:${align === "right" ? "right" : align === "none" ? "left" : "center"}">${text || ""}</div>`,
+    });
+
+    // 도구 모음 꾸미기와 커서 위치 표시
+    (() => {
+      const AREA = '[data-component-name="x-align"]';
+      const BODY = 'section[data-key-path="body"]';
+      const INSERT_LABELS = ["삽입", "Insert"];
+      let pickArea = false;
+      let scheduled = false;
+
+      const closestOf = (node, sel) => {
+        const el = node && (node.nodeType === 1 ? node : node.parentElement);
+        return el && el.closest ? el.closest(sel) : null;
+      };
+
+      function updateStatus() {
+        const sel = document.getSelection();
+        const area = closestOf(sel && sel.anchorNode, AREA) || closestOf(document.activeElement, AREA);
+        document.querySelectorAll(AREA).forEach((a) => a.classList.toggle("x-active", a === area));
+        document.querySelectorAll(".x-cursor-status").forEach((chip) => {
+          chip.classList.toggle("x-html", !!area);
+          chip.textContent = area ? "커서 위치: HTML 영역" : "커서 위치: 일반 글 (마크다운)";
+        });
+      }
+
+      function decorate() {
+        scheduled = false;
+        document.querySelectorAll(BODY + ' [role="toolbar"]').forEach((bar) => {
+          if (bar.closest(AREA)) return;
+          bar.querySelectorAll("button.menu-button").forEach((btn) => {
+            if (!INSERT_LABELS.includes(btn.dataset.label) || btn.classList.contains("x-insert-html")) return;
+            btn.classList.add("x-insert-html");
+            btn.setAttribute("aria-label", "HTML 영역 넣기");
+            btn.title = "HTML 영역 넣기";
+            btn.addEventListener("click", () => { pickArea = true; }, true);
+          });
+          const row = bar.querySelector(".inner") || bar;
+          if (!row.querySelector(".x-cursor-status")) {
+            const chip = document.createElement("span");
+            chip.className = "x-cursor-status";
+            chip.setAttribute("role", "status");
+            row.appendChild(chip);
+            updateStatus();
+          }
+        });
+        if (pickArea) {
+          const item = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')]
+            .find((el) => el.textContent.includes("HTML 영역"));
+          if (item) { pickArea = false; item.click(); }
+        }
+      }
+
+      new MutationObserver(() => {
+        if (!scheduled) { scheduled = true; requestAnimationFrame(decorate); }
+      }).observe(document.documentElement, { childList: true, subtree: true });
+      document.addEventListener("selectionchange", updateStatus);
+      document.addEventListener("focusin", updateStatus);
+      document.addEventListener("click", updateStatus, true);
+    })();
+  </script>
 </body>
 </html>
 """
 
 
 def render_admin_config(site: Site) -> str:
-    cat_options = [{"label": v["name"], "value": k} for k, v in site.categories.items()]
-    default_cat = next(iter(site.categories), DEFAULT_CATEGORY)
     config = {
         "backend": {"name": "github", "repo": site.repo or "OWNER/REPO", "branch": site.branch},
         "site_url": site.base_url,
@@ -703,8 +853,11 @@ def render_admin_config(site: Site) -> str:
                 "fields": [
                     {"label": "제목", "name": "title", "widget": "string"},
                     {"label": "작성일", "name": "date", "widget": "datetime", "default": "{{now}}"},
-                    {"label": "카테고리", "name": "category", "widget": "select",
-                     "options": cat_options, "default": default_cat},
+                    # 카테고리 관리(categories.yml)를 편집기가 바로 읽어 옴 → 저장 즉시 목록에 반영
+                    {"label": "카테고리", "name": "category", "widget": "relation",
+                     "collection": "settings", "file": "categories",
+                     "value_field": "categories.*.slug", "display_fields": ["categories.*.name"],
+                     "search_fields": ["categories.*.name"], "dropdown_threshold": 0},
                     {"label": "요약 설명", "name": "description", "widget": "text", "required": False,
                      "hint": "검색 결과와 AI 요약에 쓰이는 한두 문장. 비우면 본문 앞부분을 사용합니다."},
                     {"label": "태그", "name": "tags", "widget": "list", "required": False},
