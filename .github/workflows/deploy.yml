@@ -1,0 +1,53 @@
+# main 브랜치에 push 하면 블로그를 빌드해서 GitHub Pages에 배포합니다.
+name: Deploy blog
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - id: pages
+        uses: actions/configure-pages@v5
+
+      # site.yml 에 base_url 을 적었다면 그 값을, 아니면 GitHub Pages 주소를 사용
+      - name: Build
+        run: |
+          BASE_URL=$(python -c "import yaml;print((yaml.safe_load(open('site.yml')) or {}).get('base_url') or '')")
+          python build.py --base-url "${BASE_URL:-${{ steps.pages.outputs.base_url }}/}"
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+          include-hidden-files: true
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
