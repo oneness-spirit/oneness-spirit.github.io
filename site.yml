@@ -1,0 +1,22 @@
+# 이 파일은 관리자 화면(내블로그/admin/)의 "설정 → 블로그 정보"에서 고칩니다.
+title: 내 블로그
+description: 배우고 만든 것을 기록하는 개인 블로그입니다.
+author: 홍길동
+author_url: ""
+accent: "#7DD3FC"
+favicon: ""
+nav:
+  - title: 태그
+    path: tags/
+  - title: 소개
+    path: about/
+crawlers:
+  ai_training: true
+  ai_search: true
+language: ko
+timezone_offset_hours: 9
+base_url: ""
+verification:
+  google: ""
+  naver: ""
+  bing: ""
