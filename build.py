@@ -328,10 +328,13 @@ def layout(site: Site, *, title: str, description: str, path: str, body: str,
   <link rel="stylesheet" href="{esc(site.href('assets/code.css'))}">
   <style>:root {{ --accent: {site.accent}; --accent-hover: {lighten(site.accent)}; }}
     .align-center {{ text-align: center; }} .align-right {{ text-align: right; }}
-    /* 제목은 본문보다 살짝 덜 밝게 (다크 모드 눈부심 완화) */
-    :root {{ --heading: #CDD1D7; }}
+    /* 색상: 따뜻한 짙은 회색 배경 + 눈부심을 줄인 글자색 */
+    :root {{ --bg: #1F1E1D; --surface: #2B2A27; --fg: #C2BDB5; --heading: #CFCAC2; --post-heading: #C9C4BC;
+            --muted: #A39E96; --dim: #76716A; --soft: #CBC6BD; --line: #34322F; --line-strong: #3D3B37;
+            --code-bg: #181716; }}
     .brand, .intro h1, .post-header h1, .post-item h2 a, .content h2, .content h3, .content h4,
     .pager a, .cat-bar a[aria-current="page"] {{ color: var(--heading); }}
+    .post-header h1, .content h2, .content h3, .content h4 {{ color: var(--post-heading); }}
     /* 상단: 메뉴 → 블로그 제목·소개 → 카테고리 탭 */
     .site-header > .top-row {{ min-height: 3.5rem; justify-content: flex-end; }}
     .site-header > .site-id {{ display: block; min-height: 0; padding-top: .25rem; padding-bottom: 1rem; }}
@@ -448,7 +451,7 @@ def render_post(site: Site, p: Doc, prev: Doc | None, nxt: Doc | None) -> str:
         pager = f'\n    <nav class="pager" aria-label="글 이동">{left}{right}</nav>'
     body = f"""    <article class="post">
       <header class="post-header">
-        <div class="meta"><time datetime="{p.date.isoformat()}">{p.date.date().isoformat()}</time>{updated}</div>
+        <div class="meta"><time datetime="{p.date.isoformat()}">{p.date.date().isoformat()}</time></div>
         <h1>{esc(p.title)}</h1>
         <div class="tags">{tag_links(site, p.tags)}</div>
       </header>
